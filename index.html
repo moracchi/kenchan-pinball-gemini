@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="けんちゃんピンボール" />
+  <title>けんちゃんピンボール - Gemini Edition 3D</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Fullscreen 3D WebGL Pinball Canvas -->
+  <canvas id="pinball-canvas"></canvas>
+
+  <!-- Excitement Flash & Floating Score Layers -->
+  <div id="flash-overlay" class="flash-overlay"></div>
+  <div id="floating-popups"></div>
+
+  <!-- Cut-in Jackpot / Fever Banner -->
+  <div id="cutin-banner" class="cutin-banner theme-gold" aria-live="polite">
+    <div id="cutin-title" class="cutin-title">けんちゃんピンボール</div>
+    <div id="cutin-sub" class="cutin-sub">SUPER JACKPOT 3D</div>
+  </div>
+
+  <!-- Top Arcade HUD -->
+  <header class="hud-top">
+    <!-- Left: Score, High Score, Multiplier & Fever Bar -->
+    <div class="hud-panel score-panel">
+      <div class="score-row">
+        <span class="score-label">SCORE</span>
+        <span id="hud-mult" class="mult-pill">×1</span>
+      </div>
+      <div id="hud-score" class="score-value">0</div>
+      <div class="sub-stats">
+        <span>👑 <span id="hud-hiscore">0</span></span>
+        <span id="hud-balls">⚪⚪⚪</span>
+      </div>
+      <div class="fever-bar-wrap">
+        <div id="fever-fill" class="fever-bar-fill"></div>
+        <div id="fever-label" class="fever-bar-label">FEVER 0%</div>
+      </div>
+    </div>
+
+    <!-- Center: 3-Reel Jackpot Slot Machine -->
+    <div id="slot-machine" class="slot-machine">
+      <div class="slot-top-bar">
+        <span>🎰 GEMINI SLOT</span>
+        <div id="slot-queue-dots" class="slot-queue-dots"></div>
+      </div>
+      <div class="slot-reels">
+        <div id="slot-reel-0" class="slot-reel">7️⃣</div>
+        <div id="slot-reel-1" class="slot-reel">🚃</div>
+        <div id="slot-reel-2" class="slot-reel">💎</div>
+      </div>
+      <div id="slot-status" class="slot-status">ギミック達成でスロット回転!</div>
+    </div>
+
+    <!-- Right: Action Buttons & Motif Progress -->
+    <div class="right-hud-col">
+      <div class="top-controls">
+        <button id="btn-nudge" class="icon-btn" type="button" title="台をゆらす">⚡ゆらす</button>
+        <button id="btn-rank-open" class="icon-btn" type="button" title="ランキング">🏆</button>
+        <button id="btn-mute" class="icon-btn" type="button" title="サウンド切替">🔊</button>
+      </div>
+      <div class="motif-strip">
+        <span id="motif-nb" class="motif-chip">🔢 0/5</span>
+        <span id="motif-sobu" class="motif-chip">🚃 0/3</span>
+        <span id="motif-soup" class="motif-chip">🌽 0/3</span>
+        <span id="motif-pen" class="motif-chip">✏️ 0/7</span>
+        <span id="motif-hw" class="motif-chip">🛣️ 0周</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Live Combo & Ball Save Badges -->
+  <div class="status-badges">
+    <div id="combo-badge" class="combo-badge hidden"><span id="combo-num">0</span> COMBO!!</div>
+    <div id="ball-save-badge" class="ball-save-badge hidden">🛡️ BALL SAVE 14s</div>
+  </div>
+
+  <!-- Plunger Launch Control (iPad tap or hold!) -->
+  <div id="launch-zone" class="launch-zone hidden" role="button" aria-label="ボールを発射">
+    <div class="launch-title">🚀 ボール発射!!</div>
+    <div class="launch-sub">タップ または 長押し</div>
+    <div class="launch-power-bar">
+      <div id="launch-power-fill" class="launch-power-fill"></div>
+    </div>
+  </div>
+
+  <!-- Bottom Multi-touch Left / Right Flipper Buttons -->
+  <div class="touch-controls">
+    <button id="btn-flip-left" class="flip-btn flip-left" type="button">
+      <span>◀ LEFT</span>
+      <small>左半分タッチOK</small>
+    </button>
+    <button id="btn-flip-right" class="flip-btn flip-right" type="button">
+      <span>RIGHT ▶</span>
+      <small>右半分タッチOK</small>
+    </button>
+  </div>
+
+  <!-- ==================== TITLE OVERLAY ==================== -->
+  <section id="title-overlay" class="overlay-backdrop">
+    <div class="overlay-card">
+      <div class="edition-badge">✦ WEB 3D GEMINI EDITION ✦</div>
+      <h1 class="game-logo">けんちゃん<br />ピンボール</h1>
+
+      <div class="motif-showcase">
+        <span class="motif-tag">💎 マイクラ</span>
+        <span class="motif-tag">🔢 ナンバーブロックス</span>
+        <span class="motif-tag">🌽 コーンスープ</span>
+        <span class="motif-tag">✏️ 色えんぴつ</span>
+        <span class="motif-tag">🛣️ 高速道路ETC</span>
+        <span class="motif-tag">🚃 総武線</span>
+      </div>
+
+      <div class="hi-banner">
+        🏆 現在の1位スコア <strong id="title-hiscore">180,000</strong>
+      </div>
+
+      <button id="btn-start-game" class="primary-btn" type="button">
+        ▶ ゲームスタート!!
+      </button>
+      <button id="btn-title-rank" class="secondary-btn" type="button">
+        🏆 ランキングを見る
+      </button>
+
+      <div class="help-note">
+        📱 <strong>iPad操作:</strong> 画面の左/右をタッチでフリッパー（同時押しOK!）<br />
+        🎰 ギミック達成で<strong>スロット大回転＆フィーバー＆3球マルチボール</strong>!!<br />
+        🛡️ ボールセーブ＆左右自動キックバック付きで爽快プレイ！
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== GAME OVER & RANKING ENTRY OVERLAY ==================== -->
+  <section id="gameover-overlay" class="overlay-backdrop hidden">
+    <div class="overlay-card">
+      <div id="go-new-record" class="new-record-pill hidden">👑 NEW RECORD!! 歴代1位!! 👑</div>
+      <h2 style="margin: 4px 0; font-size: 24px; color: #93c5fd;">FINISH!! おつかれさま!</h2>
+      <div id="go-score" class="go-score-big">0</div>
+
+      <div class="go-rank-row">
+        <span id="go-rank-badge" class="go-rank-badge">A</span>
+        <span id="go-title-label" style="font-weight: 900; font-size: 16px;">ポタージュの達人</span>
+      </div>
+
+      <div class="go-stats-grid">
+        <div class="go-stat-box">
+          <span>最大コンボ</span>
+          <strong id="go-combo">0 HIT</strong>
+        </div>
+        <div class="go-stat-box">
+          <span>🎰 ジャックポット</span>
+          <strong id="go-jackpots">0 回</strong>
+        </div>
+      </div>
+
+      <div class="name-entry-box">
+        <div style="font-size: 12px; font-weight: 800; color: #cbd5e1; margin-bottom: 6px;">
+          ランキングにのせる名前をえらんでね
+        </div>
+        <input id="player-name-input" class="name-input" type="text" maxlength="12" placeholder="なまえを入力" value="けんちゃん" />
+        <div id="preset-name-pills" class="preset-name-pills"></div>
+        <button id="btn-save-score" class="primary-btn" type="button" style="padding: 12px; font-size: 17px;">
+          🏆 ランキングに登録する
+        </button>
+        <div id="saved-notice" class="saved-notice hidden"></div>
+      </div>
+
+      <button id="btn-replay" class="secondary-btn" type="button" style="border-color: #facc15; color: #fef08a;">
+        🔄 もう一回あそぶ!!
+      </button>
+    </div>
+  </section>
+
+  <!-- ==================== RANKING MODAL ==================== -->
+  <section id="ranking-modal" class="overlay-backdrop hidden">
+    <div class="modal-card">
+      <div class="ranking-header">
+        <h2>🏆 けんちゃんランキング TOP 10</h2>
+        <button id="btn-rank-close" class="icon-btn" type="button">✕</button>
+      </div>
+      <ol id="ranking-list" class="ranking-list"></ol>
+      <div class="ranking-footer">
+        <button id="btn-rank-reset" class="danger-btn" type="button">記録リセット</button>
+        <button class="secondary-btn" style="margin-top: 0;" type="button" onclick="document.getElementById('ranking-modal').classList.add('hidden')">
+          とじる
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="./src/game.js"></script>
+</body>
+</html>
