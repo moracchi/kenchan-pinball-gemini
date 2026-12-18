@@ -2,7 +2,7 @@
 
 iPadのSafariで遊べる Web 3D ピンボールゲームです。
 
-**プレイURL (GitHub Pages):** https://moracchi.github.io/kenchan-pinball/
+**プレイURL (GitHub Pages):** https://moracchi.github.io/kenchan-pinball-gemini/
 
 ## モチーフ・特徴
 - 💎 **マイクラ**: ダイヤ鉱石・TNT・クリーパー＆草ブロックの3連ポップバンパー
