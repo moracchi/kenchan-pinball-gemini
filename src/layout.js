@@ -251,6 +251,26 @@ export const SAVE_POST = {
   radius: 0.56,
 };
 
+// Moving Minecraft Gold Minecart Target patrolling the open center zone!
+export const MOVING_MINECART = {
+  id: 'mc_minecart',
+  centerX: -1.1,
+  amplitude: 3.2,
+  z: 4.8,
+  radius: 0.88,
+  speed: 1.25,
+  bounce: 24.5,
+  points: 6000,
+};
+
+// Rainbow Colored-Pencil Spinner along the upper-left orbit lane!
+export const PENCIL_SPINNER = {
+  id: 'pencil_spinner',
+  x: -7.8,
+  z: -5.2,
+  radius: 1.2,
+};
+
 export const PENCIL_PALETTE = [
   0xef4444, // red
   0xf97316, // orange

@@ -14,6 +14,8 @@ import {
   KICKBACKS,
   SAVE_POST,
   ONE_WAY_GATE,
+  MOVING_MINECART,
+  PENCIL_SPINNER,
   buildOuterWalls,
 } from './layout.js';
 
@@ -55,6 +57,9 @@ export class PinballPhysics {
     this.savePostUp = true;
     this.kickbackReady = { kb_left: true, kb_right: true };
     this.kickbackCooldown = { kb_left: 0, kb_right: 0 };
+    this.minecartPhase = 0;
+    this.minecartX = MOVING_MINECART.centerX;
+    this.minecartHitCooldown = 0;
   }
 
   resetTableState() {
@@ -63,10 +68,19 @@ export class PinballPhysics {
     this.savePostUp = true;
     this.kickbackReady = { kb_left: true, kb_right: true };
     this.kickbackCooldown = { kb_left: 0, kb_right: 0 };
+    this.minecartPhase = 0;
+    this.minecartX = MOVING_MINECART.centerX;
+    this.minecartHitCooldown = 0;
     FLIPPERS.forEach((f) => {
       this.flipperState[f.id].angle = f.restAngle;
       this.flipperState[f.id].omega = 0;
     });
+  }
+
+  captureBallInCornSoup(ball, duration = 0.52) {
+    if (!ball || ball.onRamp || ball.inPlunger) return;
+    ball.soupCaptureTimer = duration;
+    ball.soupCaptureAngle = Math.atan2(ball.z - (-3.7), ball.x - 2.45);
   }
 
   spawnBallInPlunger() {
@@ -82,6 +96,8 @@ export class PinballPhysics {
       onRamp: false,
       rampT: 0,
       rampCooldown: 0,
+      soupCaptureTimer: 0,
+      soupCaptureAngle: 0,
       rolloverCooldown: {},
       stuckTimer: 0,
       lastX: TABLE.plungerCenterX,
@@ -105,6 +121,8 @@ export class PinballPhysics {
       onRamp: false,
       rampT: 0,
       rampCooldown: 0.6,
+      soupCaptureTimer: 0,
+      soupCaptureAngle: 0,
       rolloverCooldown: {},
       stuckTimer: 0,
       lastX: -1.1,
@@ -158,12 +176,18 @@ export class PinballPhysics {
       },
       plungerPull: this.plungerPull,
       savePostUp: this.savePostUp,
+      minecartX: this.minecartX,
     };
   }
 
   step(dt) {
     const clampedDt = Math.min(dt, 1 / 30);
     const subDt = clampedDt / SUBSTEPS;
+
+    // Patrol the moving Minecraft Gold Minecart smoothly across center open zone
+    this.minecartPhase += clampedDt * MOVING_MINECART.speed;
+    this.minecartX = MOVING_MINECART.centerX + Math.sin(this.minecartPhase) * MOVING_MINECART.amplitude;
+    if (this.minecartHitCooldown > 0) this.minecartHitCooldown -= clampedDt;
 
     // Auto-recharge kickbacks generously after 12 seconds!
     ['kb_left', 'kb_right'].forEach((id) => {
@@ -282,6 +306,30 @@ export class PinballPhysics {
         continue;
       }
 
+      // 2.5 Swirling inside the Hot Corn Soup Mug before super cannon launch!
+      if (b.soupCaptureTimer > 0) {
+        b.soupCaptureTimer -= dt;
+        b.soupCaptureAngle += dt * 16;
+        const mugX = 2.45;
+        const mugZ = -3.7;
+        const orbitR = 1.05 * Math.max(0.25, b.soupCaptureTimer / 0.52);
+        b.x = mugX + Math.cos(b.soupCaptureAngle) * orbitR;
+        b.z = mugZ + Math.sin(b.soupCaptureAngle) * orbitR;
+        b.y = 2.2 + (1 - Math.max(0, b.soupCaptureTimer / 0.52)) * 0.9;
+        b.vx = 0;
+        b.vz = 0;
+        if (b.soupCaptureTimer <= 0) {
+          // Blast out cleanly toward upper-left Minecraft / Sobu zone!
+          b.x = mugX - 2.25;
+          b.z = mugZ - 1.35;
+          b.y = r;
+          b.vx = -22 - Math.random() * 8;
+          b.vz = -28 - Math.random() * 8;
+          this.cb.onCornSoupLaunch?.(b);
+        }
+        continue;
+      }
+
       // 3. Normal Playfield Motion
       b.y = r;
       b.vz += GRAVITY * dt;
@@ -355,6 +403,14 @@ export class PinballPhysics {
         }
       }
 
+      // Collide with Moving Minecraft Gold Minecart!
+      if (this._collideCircleBumper(b, this.minecartX, MOVING_MINECART.z, MOVING_MINECART.radius, MOVING_MINECART.bounce)) {
+        if (this.minecartHitCooldown <= 0) {
+          this.minecartHitCooldown = 0.22;
+          this.cb.onMinecartHit?.(this.minecartX, MOVING_MINECART.z, b);
+        }
+      }
+
       // Collide with Numberblocks 1..5 Targets
       for (let n = 0; n < NUMBERBLOCKS.length; n++) {
         const nb = NUMBERBLOCKS[n];
@@ -405,6 +461,13 @@ export class PinballPhysics {
           b.rolloverCooldown[pr.id] = 0.8;
           this.cb.onPencilRolloverHit?.(pr, b);
         }
+      }
+
+      // Trigger Check: Rainbow Colored-Pencil Spinner (passes through smoothly & spins fast!)
+      if (!b.rolloverCooldown[PENCIL_SPINNER.id] && Math.hypot(b.x - PENCIL_SPINNER.x, b.z - PENCIL_SPINNER.z) < PENCIL_SPINNER.radius) {
+        b.rolloverCooldown[PENCIL_SPINNER.id] = 0.5;
+        const speed = Math.hypot(b.vx, b.vz);
+        this.cb.onSpinnerPass?.(speed, b);
       }
 
       // Trigger Check: Outlane Auto-Kickbacks (friendly safety launch!)

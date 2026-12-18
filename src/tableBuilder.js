@@ -10,6 +10,8 @@ import {
   HIGHWAY_RAMP,
   KICKBACKS,
   SAVE_POST,
+  MOVING_MINECART,
+  PENCIL_SPINNER,
   PENCIL_PALETTE,
   buildOuterWalls,
 } from './layout.js';
@@ -199,6 +201,9 @@ export class PinballScene {
     this.etcGateOpen = 0;
     this.nbTenCelebrate = 0;
     this.savePostHeight = 0;
+    this.minecartHitAnim = 0;
+    this.spinnerAngVel = 1.5;
+    this.soupSwirlTimer = 0;
 
     // Build textures & scene
     this.mcTex = createMinecraftTextures();
@@ -218,6 +223,7 @@ export class PinballScene {
     this._buildHighwayZone();
     this._buildSobuLineZone();
     this._buildRolloversAndSaveDevices();
+    this._buildNewGimmicks();
     this._initParticlePool();
     this._createBallMaterials();
 
@@ -1137,6 +1143,112 @@ export class PinballScene {
     this.scene.add(this.savePostMesh);
   }
 
+  _buildNewGimmicks() {
+    // 1. Moving Minecraft Gold & Diamond Minecart on mini railway track across open center!
+    const trackLen = MOVING_MINECART.amplitude * 2 + 1.8;
+    const trackGroup = new THREE.Group();
+    trackGroup.position.set(MOVING_MINECART.centerX, 0.03, MOVING_MINECART.z);
+
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.25 });
+    const tieMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
+    [-0.36, 0.36].forEach((rz) => {
+      const r = new THREE.Mesh(new THREE.BoxGeometry(trackLen, 0.07, 0.09), railMat);
+      r.position.z = rz;
+      trackGroup.add(r);
+    });
+    for (let x = -trackLen * 0.46; x <= trackLen * 0.46; x += 0.65) {
+      const tie = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 0.96), tieMat);
+      tie.position.set(x, -0.01, 0);
+      trackGroup.add(tie);
+    }
+    this.scene.add(trackGroup);
+
+    // Minecart vehicle mesh
+    this.minecartGroup = new THREE.Group();
+    this.minecartGroup.position.set(MOVING_MINECART.centerX, 0.06, MOVING_MINECART.z);
+
+    const cartBodyMat = new THREE.MeshStandardMaterial({
+      map: this.mcTex.gold,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.35,
+      metalness: 0.45,
+      roughness: 0.25,
+    });
+    this.minecartBodyMat = cartBodyMat;
+    const cartBase = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.68, 1.15), cartBodyMat);
+    cartBase.position.y = 0.5;
+    cartBase.castShadow = true;
+    this.minecartGroup.add(cartBase);
+
+    // Sparkling Diamond Ore cargo perched inside the minecart!
+    const cargoMat = new THREE.MeshStandardMaterial({
+      map: this.mcTex.diamond,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.55,
+      roughness: 0.2,
+    });
+    this.minecartCargo = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.88, 0.88), cargoMat);
+    this.minecartCargo.position.y = 1.05;
+    this.minecartCargo.rotation.y = 0.4;
+    this.minecartCargo.castShadow = true;
+    this.minecartGroup.add(this.minecartCargo);
+
+    // 4 cute dark wheels
+    const wheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.14, 12);
+    wheelGeo.rotateX(Math.PI * 0.5);
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6 });
+    [[-0.48, -0.58], [0.48, -0.58], [-0.48, 0.58], [0.48, 0.58]].forEach(([wx, wz]) => {
+      const w = new THREE.Mesh(wheelGeo, wheelMat);
+      w.position.set(wx, 0.22, wz);
+      this.minecartGroup.add(w);
+    });
+    this.scene.add(this.minecartGroup);
+
+    // 2. Rainbow Colored-Pencil Spinner Gate at upper-left orbit!
+    const spinGate = new THREE.Group();
+    spinGate.position.set(PENCIL_SPINNER.x, 0, PENCIL_SPINNER.z);
+
+    const postMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.45,
+      metalness: 0.6,
+    });
+    [-1.15, 1.15].forEach((px) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 2.2, 10), postMat);
+      post.position.set(px, 1.1, 0);
+      spinGate.add(post);
+    });
+    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.35, 8), railMat);
+    axle.rotation.z = Math.PI * 0.5;
+    axle.position.y = 1.9;
+    spinGate.add(axle);
+
+    // Spinning rainbow pencil blade mounted on axle!
+    this.spinnerPivot = new THREE.Group();
+    this.spinnerPivot.position.set(0, 1.9, 0);
+    const bladeGeo = new THREE.BoxGeometry(1.75, 0.95, 0.14);
+    this.spinnerBladeMat = new THREE.MeshStandardMaterial({
+      color: 0xec4899,
+      emissive: 0xec4899,
+      emissiveIntensity: 0.65,
+      roughness: 0.25,
+    });
+    const blade = new THREE.Mesh(bladeGeo, this.spinnerBladeMat);
+    this.spinnerPivot.add(blade);
+    const miniPen1 = createColoredPencilMesh(1.9, 0.14, 0x38bdf8);
+    miniPen1.rotation.z = Math.PI * 0.5;
+    miniPen1.position.y = 0.46;
+    this.spinnerPivot.add(miniPen1);
+    const miniPen2 = createColoredPencilMesh(1.9, 0.14, 0xfacc15);
+    miniPen2.rotation.z = -Math.PI * 0.5;
+    miniPen2.position.y = -0.46;
+    this.spinnerPivot.add(miniPen2);
+
+    spinGate.add(this.spinnerPivot);
+    this.scene.add(spinGate);
+  }
+
   _initParticlePool() {
     const pGeo = new THREE.OctahedronGeometry(0.24, 0);
     for (let i = 0; i < 200; i++) {
@@ -1167,21 +1279,24 @@ export class PinballScene {
 
   _createBallMaterials() {
     this.ballGeo = new THREE.SphereGeometry(TABLE.ballRadius, 24, 24);
+    // High-contrast bright platinum-white silver ball so it stays crystal-clear even during Fever!
     this.ballMatNormal = new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      metalness: 0.92,
-      roughness: 0.1,
-      emissive: 0x38bdf8,
-      emissiveIntensity: 0.16,
+      color: 0xffffff,
+      metalness: 0.78,
+      roughness: 0.08,
+      emissive: 0x7dd3fc,
+      emissiveIntensity: 0.36,
     });
     this.ballMatFever = new THREE.MeshStandardMaterial({
-      color: 0xfef08a,
-      metalness: 0.88,
-      roughness: 0.08,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 0.65,
+      color: 0xffffff,
+      metalness: 0.75,
+      roughness: 0.06,
+      emissive: 0xfacc15,
+      emissiveIntensity: 0.78,
     });
     this.trailGeo = new THREE.SphereGeometry(TABLE.ballRadius * 0.55, 8, 8);
+    this.ballHaloGeo = new THREE.RingGeometry(TABLE.ballRadius * 1.05, TABLE.ballRadius * 1.48, 20);
+    this.ballHaloGeo.rotateX(-Math.PI * 0.5);
   }
 
   // Trigger particle burst at world position
@@ -1276,6 +1391,25 @@ export class PinballScene {
     this.sobuBoostTimer = 4.5;
   }
 
+  triggerMinecartHit() {
+    this.minecartHitAnim = 1.0;
+  }
+
+  triggerSpinnerSpin(strength = 18) {
+    this.spinnerAngVel = Math.min(34, this.spinnerAngVel + strength);
+  }
+
+  triggerSoupSwirl() {
+    this.soupSwirlTimer = 0.85;
+  }
+
+  spawnTrainCoinDrop() {
+    const tx = Math.max(-10, Math.min(10, this.sobuTrain.position.x));
+    for (let i = 0; i < 24; i++) {
+      this.spawnBurst(tx + (Math.random() - 0.5) * 9, 4.8, -17.5 + Math.random() * 2, i % 2 === 0 ? 0xffd400 : 0xfef08a, 1, 9);
+    }
+  }
+
   setSobuLaneLit(id, lit) {
     const v = this.sobuLaneVisuals[id];
     if (v) v.lit = lit;
@@ -1323,12 +1457,26 @@ export class PinballScene {
           this.scene.add(tm);
           trail.push({ mesh: tm, mat: tMat, pos: new THREE.Vector3(b.x, b.y, b.z) });
         }
-        entry = { mesh, trail, history: [] };
+        // Glowing ground halo ring under ball for effortless tracking at all times!
+        const haloMat = new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const halo = new THREE.Mesh(this.ballHaloGeo, haloMat);
+        this.scene.add(halo);
+
+        entry = { mesh, trail, halo, haloMat, history: [] };
         this.ballMeshes.set(b.id, entry);
       }
 
       entry.mesh.material = this.feverMode ? this.ballMatFever : this.ballMatNormal;
       entry.mesh.position.set(b.x, b.y, b.z);
+      entry.halo.position.set(b.x, Math.max(0.08, b.y - TABLE.ballRadius + 0.08), b.z);
+      entry.haloMat.color.setHex(this.feverMode ? 0xfef08a : b.onRamp ? 0x4ade80 : 0x38bdf8);
+      entry.halo.scale.setScalar(1 + Math.sin(this.time * 12) * 0.08);
 
       // Update trail positions
       entry.history.unshift(new THREE.Vector3(b.x, b.y, b.z));
@@ -1356,6 +1504,8 @@ export class PinballScene {
     for (const [id, entry] of this.ballMeshes.entries()) {
       if (!activeIds.has(id)) {
         this.scene.remove(entry.mesh);
+        this.scene.remove(entry.halo);
+        entry.haloMat.dispose();
         entry.trail.forEach((t) => {
           this.scene.remove(t.mesh);
           t.mat.dispose();
@@ -1423,8 +1573,32 @@ export class PinballScene {
 
     const targetPostY = physicsState.savePostUp ? 0.68 : -0.75;
     this.savePostHeight += (targetPostY - this.savePostHeight) * Math.min(1, dt * 14);
-    this.savePostMesh.position.y = this.savePostHeight;
-    this.savePostMat.emissiveIntensity = physicsState.savePostUp ? 0.8 + Math.sin(this.time * 10) * 0.35 : 0.1;
+    if (this.savePostMesh) {
+      this.savePostMesh.position.y = this.savePostHeight;
+      this.savePostMat.emissiveIntensity = physicsState.savePostUp ? 0.8 + Math.sin(this.time * 10) * 0.35 : 0.1;
+    }
+
+    // 1.5 Animate Moving Minecraft Gold Minecart & Rainbow Pencil Spinner!
+    if (this.minecartGroup && physicsState.minecartX !== undefined) {
+      if (this.minecartHitAnim > 0) this.minecartHitAnim = Math.max(0, this.minecartHitAnim - dt * 4.2);
+      const hopY = Math.sin(this.minecartHitAnim * Math.PI) * 0.9;
+      this.minecartGroup.position.set(physicsState.minecartX, 0.06 + hopY, MOVING_MINECART.z);
+      this.minecartCargo.rotation.y += dt * (1.8 + this.minecartHitAnim * 9);
+      this.minecartBodyMat.emissiveIntensity = 0.35 + this.minecartHitAnim * 2.0;
+    }
+
+    if (this.spinnerPivot) {
+      this.spinnerPivot.rotation.x += this.spinnerAngVel * dt;
+      this.spinnerAngVel = Math.max(1.2, this.spinnerAngVel - dt * 11.5);
+      const hue = (this.time * (0.4 + this.spinnerAngVel * 0.08)) % 1;
+      this.spinnerBladeMat.color.setHSL(hue, 0.95, 0.58);
+      this.spinnerBladeMat.emissive.setHSL(hue, 0.95, 0.5);
+      this.spinnerBladeMat.emissiveIntensity = this.spinnerAngVel > 4 ? 1.6 : 0.55;
+    }
+
+    if (this.soupSwirlTimer > 0) {
+      this.soupSwirlTimer = Math.max(0, this.soupSwirlTimer - dt);
+    }
 
     // 2. Animate Bumpers (Minecraft voxel spin/pop + Corn Soup bobbing & steam!)
     Object.entries(this.bumperVisuals).forEach(([id, v]) => {
@@ -1436,9 +1610,10 @@ export class PinballScene {
       v.baseMat.emissiveIntensity = 0.5 + v.hitAnim * 2.2 + (this.feverMode ? Math.sin(this.time * 12) * 0.4 : 0);
 
       if (id === 'corn_soup') {
-        v.cube.rotation.y += dt * (0.45 + v.hitAnim * 5.0);
+        const swirlBoost = this.soupSwirlTimer > 0 ? 14.0 : 0;
+        v.cube.rotation.y += dt * (0.45 + v.hitAnim * 5.0 + swirlBoost);
         v.cube.position.y = 2.24 + Math.sin(this.time * 3.2) * 0.05;
-        if (v.soupMat) v.soupMat.emissiveIntensity = 0.25 + v.hitAnim * 1.4;
+        if (v.soupMat) v.soupMat.emissiveIntensity = 0.25 + v.hitAnim * 1.4 + (this.soupSwirlTimer > 0 ? 1.1 : 0);
       } else {
         v.cube.rotation.y += dt * (0.65 + v.hitAnim * 6.5);
       }

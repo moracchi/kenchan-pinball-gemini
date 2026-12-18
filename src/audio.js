@@ -314,6 +314,31 @@ export class SoundEngine {
     }
   }
 
+  playSpinnerTick(step = 0) {
+    const f = SCALE_FREQ[step % SCALE_FREQ.length];
+    this._tone({ type: 'triangle', freq: f * 1.25, endFreq: f * 1.6, duration: 0.055, gain: 0.19 });
+  }
+
+  playMinecartHit() {
+    // Metallic cart clank + sparkling diamond chime!
+    this._tone({ type: 'square', freq: 310, endFreq: 190, duration: 0.09, gain: 0.28 });
+    this._tone({ type: 'sine', freq: 1046.5, endFreq: 1567.98, duration: 0.14, gain: 0.3, start: 0.03 });
+    this._tone({ type: 'triangle', freq: 1567.98, endFreq: 2093.0, duration: 0.18, gain: 0.24, start: 0.08 });
+  }
+
+  playChancePush() {
+    // Dramatic arcade "CHANCE!" button slam + shimmer!
+    this._tone({ type: 'sawtooth', freq: 180, endFreq: 55, duration: 0.18, gain: 0.38 });
+    this._tone({ type: 'sine', freq: 880, endFreq: 2637, duration: 0.24, gain: 0.32, start: 0.02 });
+    this._noise({ duration: 0.12, gain: 0.22, highpass: 800, lowpass: 4500 });
+  }
+
+  playSoupChargeLaunch() {
+    // Bubbly suction swirl followed by warm cannon pop!
+    this._tone({ type: 'sine', freq: 340, endFreq: 1180, duration: 0.28, gain: 0.3 });
+    this._tone({ type: 'triangle', freq: 523.25, endFreq: 1567.98, duration: 0.22, gain: 0.32, start: 0.26 });
+  }
+
   setFever(active) {
     this.feverMode = active;
   }

@@ -7,6 +7,8 @@ import {
   PENCIL_ROLLOVERS,
   PENCIL_PALETTE,
   HIGHWAY_RAMP,
+  MOVING_MINECART,
+  PENCIL_SPINNER,
 } from './layout.js';
 import {
   loadRanking,
@@ -27,6 +29,14 @@ const SLOT_SYMBOLS = [
   { id: 'pen',   icon: '✏️', name: '虹色えんぴつドリーム', color: '#ec4899', bonus: 42000, multiball: 0, fever: 15 },
 ];
 
+const SOBU_STATIONS = [
+  'つぎは けんちゃん駅〜',
+  'つぎは コーンスープ駅〜',
+  'つぎは ダイヤ鉱山前〜',
+  'つぎは にじいろえんぴつ駅〜',
+  'つぎは フィーバー特急!!',
+];
+
 class KenchanPinballGame {
   constructor() {
     this.canvas = document.getElementById('pinball-canvas');
@@ -44,6 +54,9 @@ class KenchanPinballGame {
       onKickbackTriggered: (kb, ball) => this._handleKickbackTriggered(kb, ball),
       onKickbackReady: (id) => this.scene.setKickbackActive(id, true),
       onSavePostHit: (ball) => this._handleSavePostHit(ball),
+      onMinecartHit: (x, z, ball) => this._handleMinecartHit(x, z, ball),
+      onSpinnerPass: (speed, ball) => this._handleSpinnerPass(speed, ball),
+      onCornSoupLaunch: (ball) => this._handleCornSoupLaunch(ball),
       onBallDrained: (ball) => this._handleBallDrained(ball),
     });
 
@@ -83,6 +96,11 @@ class KenchanPinballGame {
     this.slotTickAccum = 0;
     this.slotIsWin = false;
     this.slotIsReach = false;
+    this.chancePressed = false;
+    this.spinnerScoreTicks = 0;
+    this.spinnerTickTimer = 0;
+    this.sobuStationIdx = 0;
+    this.highwaySpeedNotified = new WeakMap();
 
     // Plunger hold state
     this.plungerCharging = false;
@@ -132,7 +150,9 @@ class KenchanPinballGame {
       btnRight: document.getElementById('btn-flip-right'),
       btnMute: document.getElementById('btn-mute'),
       btnNudge: document.getElementById('btn-nudge'),
+      btnRestart: document.getElementById('btn-restart'),
       btnRankOpen: document.getElementById('btn-rank-open'),
+      btnChance: document.getElementById('btn-chance'),
       // Overlays
       titleOverlay: document.getElementById('title-overlay'),
       btnStart: document.getElementById('btn-start-game'),
@@ -250,6 +270,21 @@ class KenchanPinballGame {
       e.stopPropagation();
       this.sound.unlock();
       this._triggerNudge((Math.random() - 0.5) * 2);
+    });
+
+    this.el.btnRestart.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.sound.unlock();
+      if (this.mode === 'playing') {
+        this.startNewGame();
+      }
+    });
+
+    this.el.btnChance.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.sound.unlock();
+      this._handleChanceButtonPush();
     });
 
     // Plunger Touch / Mouse Controls (works smoothly on iPad Safari with short tap OR hold!)
@@ -417,6 +452,9 @@ class KenchanPinballGame {
     this.slotQueue = 0;
     this.slotActive = false;
     this.slotPhase = 'idle';
+    this.chancePressed = false;
+    this.spinnerScoreTicks = 0;
+    this.el.btnChance.classList.add('hidden');
     this.lastNewRecordBanner = false;
     this.scoreSaved = false;
     this.activePointers.clear();
@@ -531,10 +569,12 @@ class KenchanPinballGame {
       this.scene.spawnBurst(bp.x, 2.5, bp.z, 0xfef08a, 16, 9);
       this._addScore(bp.points, bp.x, bp.z, '🌽あったか!', 0xfde047, 9);
       if (this.cornSoupHits % 3 === 0) {
-        this.sound.playCoinShower();
-        this._queueSlotSpin('🌽 濃厚ポタージュ SLOT!');
-        this._showCutin('🌽 濃厚コーンスープ BONUS!!', 'あったかスロット回転＆倍率UP!', 'gold', 2.0);
+        this.sound.playSoupChargeLaunch();
+        this.scene.triggerSoupSwirl();
+        this.physics.captureBallInCornSoup(ball, 0.52);
         this.multiplier = Math.min(12, this.multiplier + 1);
+        this._queueSlotSpin('🌽 濃厚ポタージュ SLOT!');
+        this._showCutin('🌽 あったかスープ大噴射!!', 'ぐるぐるチャージ → 黄金キャノン発射＆倍率UP!', 'gold', 1.7);
       }
       this._updateMotifDots();
     } else {
@@ -603,9 +643,12 @@ class KenchanPinballGame {
       this.sobuLit.clear();
       SOBU_LANES.forEach((l) => this.scene.setSobuLaneLit(l.id, false));
       this.sound.playJackpotFanfare();
+      this.scene.spawnTrainCoinDrop();
       this.scene.spawnRainbowShower(45);
+      const stationMsg = SOBU_STATIONS[this.sobuStationIdx % SOBU_STATIONS.length];
+      this.sobuStationIdx++;
       this._addScore(20000, -1, -15, '🚃 総武線 発車!!', 0xffd400, 35);
-      this._showCutin('🚃 総武線 超快速発車!!', 'マルチボール出動＆スロット回転!!', 'gold', 2.5);
+      this._showCutin(`🚃 ${stationMsg}`, '総武線コイン投下＆マルチボール出動!!', 'gold', 1.9);
       if (this.physics.balls.length < 3) {
         this.physics.spawnMultiballFromTop();
       }
@@ -672,6 +715,65 @@ class KenchanPinballGame {
     this.sound.playBallSave();
     this.scene.spawnBurst(-1.1, 1.2, 17.6, 0xfacc15, 16, 9);
     this._spawnFloatingText(-1.1, 2.0, 16.5, '🛡️ ナイスセーブ!', '#fde047');
+  }
+
+  _handleMinecartHit(x, z, ball) {
+    this.scene.triggerMinecartHit();
+    this.sound.playMinecartHit();
+    this.scene.spawnBurst(x, 1.4, z, 0x38bdf8, 22, 12);
+    this.scene.spawnBurst(x, 1.6, z, 0xfacc15, 12, 10);
+    this.scene.spawnShockwave(x, z, 0xfacc15, 4.8);
+    this.scene.addShake(0.5);
+    this._addScore(MOVING_MINECART.points, x, z, '⛏️ ダイヤトロッコ!!', 0x38bdf8, 18);
+    if (Math.random() < 0.5) {
+      this._queueSlotSpin('⛏️ ダイヤトロッコ SLOT!');
+    }
+  }
+
+  _handleSpinnerPass(speed, ball) {
+    const spins = Math.max(4, Math.min(10, Math.round(speed * 0.25)));
+    this.scene.triggerSpinnerSpin(14 + speed * 0.45);
+    this.spinnerScoreTicks = Math.min(14, this.spinnerScoreTicks + spins);
+    this.spinnerTickTimer = 0;
+    this.scene.spawnBurst(PENCIL_SPINNER.x, 1.5, PENCIL_SPINNER.z, 0xec4899, 14, 10);
+    this._spawnFloatingText(PENCIL_SPINNER.x + 1.2, 2.2, PENCIL_SPINNER.z, '✏️🌈 スピナー連打!!', '#f472b6');
+  }
+
+  _handleCornSoupLaunch(ball) {
+    this.sound.playCoinShower();
+    this.scene.spawnBurst(2.45, 2.6, -3.7, 0xfde047, 28, 14);
+    this.scene.spawnShockwave(2.45, -3.7, 0xfacc15, 6.2);
+    this.scene.addShake(0.65);
+    this._addScore(6000, 2.45, -3.7, '🌽 スープ砲発射!!', 0xfef08a, 14);
+    // 50% chance to toss an extra bonus multiball straight out of the delicious soup!
+    if (this.physics.balls.length < 3 && Math.random() < 0.5) {
+      this.physics.spawnMultiballFromTop();
+      this._spawnFloatingText(0, 2.2, -10, '🌽 おかわりマルチボール!!', '#fde047');
+    }
+  }
+
+  _handleChanceButtonPush() {
+    if (this.slotPhase !== 'reach' || this.chancePressed) return;
+    this.chancePressed = true;
+    this.el.btnChance.classList.add('hidden');
+    this.sound.playChancePush();
+    this.scene.addShake(0.8);
+    this._triggerScreenFlash('rainbow');
+    this.scene.spawnRainbowShower(32);
+
+    // Thrilling arcade "push to upgrade" chance! If it wasn't a win, 65% chance to FORCE-UPGRADE into a Jackpot!!
+    if (!this.slotIsWin && Math.random() < 0.65) {
+      this.slotIsWin = true;
+      this.slotTargets[2] = this.slotTargets[0];
+      this.el.slotStatus.textContent = '🌈 確定昇格!! キュイン!! 🌈';
+      this._showCutin('🌈 レインボー確定昇格!!', 'CHANCEボタン大成功!!', 'rainbow', 1.4);
+    } else if (this.slotIsWin) {
+      this.el.slotStatus.textContent = '🔥 超激アツ!! 確定だ!! 🔥';
+    } else {
+      this.el.slotStatus.textContent = '⚡ パワー注入!! どうなる!?';
+    }
+    // Speed up reel 2 reveal slightly right after pushing the button for snappy feedback!
+    this.slotTimer = Math.max(this.slotTimer, 2.05);
   }
 
   _handleBallDrained(ball) {
@@ -794,23 +896,26 @@ class KenchanPinballGame {
       this.sound.playSlotStop(1);
 
       if (this.slotIsReach) {
-        // EXCITING REACH EFFECT!
+        // EXCITING REACH EFFECT + Interactive CHANCE Push Button!
         this.slotPhase = 'reach';
+        this.chancePressed = false;
         this.scene.setReachMode(true);
         this.el.slotBox.classList.add('reach');
-        this.el.slotStatus.textContent = '⚡ 激アツ!! リーチ!! ⚡';
+        this.el.slotStatus.textContent = '⚡ 激アツ!! リーチ!! CHANCEを押せ!!';
+        this.el.btnChance.classList.remove('hidden');
         this.sound.playReach();
         this._triggerScreenFlash('red');
       }
     }
 
-    // Stop Reel 2 (1.5s normally, or suspenseful 2.35s on Reach!)
-    const stopTime2 = this.slotIsReach ? 2.35 : 1.5;
+    // Stop Reel 2 (1.5s normally, or suspenseful 2.45s on Reach!)
+    const stopTime2 = this.slotIsReach ? 2.45 : 1.5;
     if (!this.slotStopped[2] && this.slotTimer >= stopTime2) {
       this.slotStopped[2] = true;
       this.slotCurrent[2] = this.slotTargets[2];
       this.el.reels[2].textContent = SLOT_SYMBOLS[this.slotTargets[2]].icon;
       this.scene.setReachMode(false);
+      this.el.btnChance.classList.add('hidden');
       this.el.slotBox.classList.remove('spinning', 'reach');
       this.slotPhase = 'result';
       this._resolveSlotResult();
@@ -884,6 +989,7 @@ class KenchanPinballGame {
     this.sound.stopBGM();
     this.scene.setFeverMode(false);
     this.scene.setReachMode(false);
+    this.el.btnChance.classList.add('hidden');
 
     const titleInfo = getTitleForScore(this.score);
     const ranking = loadRanking();
@@ -904,14 +1010,14 @@ class KenchanPinballGame {
   }
 
   // ---- UI & Visual Feedback Helpers ----
-  _showCutin(title, sub, theme = 'gold', duration = 2.0) {
+  _showCutin(title, sub, theme = 'gold', duration = 1.6) {
     this.el.bannerTitle.textContent = title;
     this.el.bannerSub.textContent = sub;
     this.el.banner.className = `cutin-banner show theme-${theme}`;
     clearTimeout(this.bannerTimeout);
     this.bannerTimeout = setTimeout(() => {
       this.el.banner.classList.remove('show');
-    }, duration * 1000);
+    }, Math.min(duration, 1.9) * 1000);
   }
 
   _triggerScreenFlash(kind = 'gold') {
@@ -1065,6 +1171,36 @@ class KenchanPinballGame {
       this.physics.savePostUp = this.ballSaveTimer > 0 || this.feverTimer > 0 || this.combo >= 8;
 
       this.physics.step(dt);
+
+      // Tick rainbow pencil spinner rapid-fire bonus!
+      if (this.spinnerScoreTicks > 0) {
+        this.spinnerTickTimer -= dt;
+        if (this.spinnerTickTimer <= 0) {
+          this.spinnerTickTimer = 0.085;
+          this.spinnerScoreTicks--;
+          this.sound.playSpinnerTick(14 - this.spinnerScoreTicks);
+          const col = PENCIL_PALETTE[this.spinnerScoreTicks % PENCIL_PALETTE.length];
+          this.scene.spawnBurst(PENCIL_SPINNER.x, 1.8, PENCIL_SPINNER.z, col, 4, 7);
+          this._addScore(500, PENCIL_SPINNER.x + 1.0, PENCIL_SPINNER.z, '', col, 2);
+        }
+      }
+
+      // Highway Expressway live speedometer popups while a ball zooms across the elevated road!
+      this.physics.balls.forEach((b) => {
+        if (b.onRamp) {
+          const stage = this.highwaySpeedNotified.get(b) || 0;
+          if (stage === 0 && b.rampT > 0.28) {
+            this.highwaySpeedNotified.set(b, 1);
+            this._spawnFloatingText(b.x, b.y + 1.4, b.z, '🏎️ 180 km/h!!', '#4ade80');
+          } else if (stage === 1 && b.rampT > 0.62) {
+            this.highwaySpeedNotified.set(b, 2);
+            this._spawnFloatingText(b.x, b.y + 1.4, b.z, '🚀 300 km/h 音速ETC!!', '#fef08a');
+          }
+        } else if (this.highwaySpeedNotified.has(b)) {
+          this.highwaySpeedNotified.delete(b);
+        }
+      });
+
       this._updateSlot(dt);
       this._updateHUD();
     }
